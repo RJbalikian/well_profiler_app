@@ -157,7 +157,13 @@ def main():
                                  "Global dataset (GMRT)",
                                  "USGS 3D elevation program",
                                  "Illinois lidar"],
-                        default='USGS 3D elevation program', key='elev_source')
+                        # default='USGS 3D elevation program', key='elev_source')
+                         default='Illinois lidar', key='elev_source')
+
+        # ================================================================
+        # NOTE ABOVE,  HARD SET DEFAULT TO LIDAR SO THERE ARE NO DATA GAPS
+        # ================================================================
+
         eSource = st.session_state.elev_source
         if eSource == 'Illinois lidar':
             eSpecCol.write('Using ISGS statewide lidar dataset.')
@@ -1451,7 +1457,79 @@ def plot_well_profile():
                             mime="text/csv"
                             )
 
+        # GENERATE TABLES FOR EXPORT
+        # ============================
+        # 1. raw geodataframe
+        # 2. filtered geodataframe for only wells with the nearest log entry that contacts bedrock
 
+        # raw dataframe
+        gdf.sort_values(by=["API_NUMBER", "TOP"], ascending=[True, True], inplace=True)
+        csv_logs_all = _convert_table_for_download(gdf)
+
+        st.download_button(
+            label="Export All Profile Logs",
+            data= csv_logs_all,
+            file_name=f"_all_well_logs.csv",
+            # on_click=display_results,
+            mime="text/csv",
+            icon=":material/table:",
+        )
+
+        # copy of original dataframe for bedrock table export
+        br_gdf = gdf.copy()
+
+        # remove all logs that are not bedrock (as determined by W4H)
+        br_gdf = br_gdf[br_gdf['BEDROCK_FLAG'] != False]
+
+        # convert log point geometry tuple column into x2 lat/lon columns
+        br_gdf['LON'] = br_gdf.geometry.x
+        br_gdf['LAT'] = br_gdf.geometry.y
+
+        # remove unnecessary columns from source dataframe
+        cols_to_remove = ['LATITUDE', 'LONGITUDE', 'geometry', 'API10', 'ELEVATION',
+                        'index_right', 'LITHOLOGY', 'CLASS_FLAG', 'BEDROCK_FLAG']
+        br_gdf = br_gdf.drop(columns=cols_to_remove)
+
+        # empty list for indexing non-bedrock surface rows to remove (drop)
+        row_drops = []
+        # establish empty log checks
+        last_api = False
+
+        # walk through all bedrock logs to build index based removal list of..
+        # all below the first bedrock surface contact log per well
+        for lid, log in enumerate(br_gdf.itertuples()):
+
+            # establish inital log checks
+            if lid == 0:
+                last_api = getattr(log, 'API_NUMBER')
+
+            # establish current log checks
+            cur_api = getattr(log, 'API_NUMBER')
+
+            # if bedrock, evaluate if the 1st contact (keep) or deeper (remove)
+            if cur_api == last_api:
+                row_drops.append(lid)
+
+            # update log checks
+            last_api = cur_api
+
+        # drop logs for any api below inital bedrock contact
+        br_gdf = br_gdf.drop(br_gdf.index[row_drops])
+        br_gdf = br_gdf.reset_index(drop=True)
+        csv_bedrock_surf_logs = _convert_table_for_download(br_gdf)
+
+        st.download_button(
+            label="Export Bedrock Surface Logs",
+            data= csv_bedrock_surf_logs,
+            file_name=f"_bedrock_contact_logs.csv",
+            # on_click=display_results,
+            mime="text/csv",
+            icon=":material/table:",
+        )
+
+# Download the active profiles datasource
+def _convert_table_for_download(df):
+    return df.to_csv(index=False).encode("utf-8")
 
 if __name__ == "__main__":
     main()
