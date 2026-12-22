@@ -1460,7 +1460,7 @@ def plot_well_profile():
         # GENERATE TABLES FOR EXPORT
         # ============================
         # 1. raw geodataframe
-        # 2. filtered geodataframe for only wells with the nearest log entry that contacts bedrock
+        # 2. filtered geodataframe for only wells with the first log depth contacting bedrock
 
         # raw dataframe
         gdf.sort_values(by=["API_NUMBER", "TOP"], ascending=[True, True], inplace=True)
@@ -1490,31 +1490,8 @@ def plot_well_profile():
                         'index_right', 'LITHOLOGY', 'CLASS_FLAG', 'BEDROCK_FLAG']
         br_gdf = br_gdf.drop(columns=cols_to_remove)
 
-        # empty list for indexing non-bedrock surface rows to remove (drop)
-        row_drops = []
-        # establish empty log checks
-        last_api = False
-
-        # walk through all bedrock logs to build index based removal list of..
-        # all below the first bedrock surface contact log per well
-        for lid, log in enumerate(br_gdf.itertuples()):
-
-            # establish inital log checks
-            if lid == 0:
-                last_api = getattr(log, 'API_NUMBER')
-
-            # establish current log checks
-            cur_api = getattr(log, 'API_NUMBER')
-
-            # if bedrock, evaluate if the 1st contact (keep) or deeper (remove)
-            if cur_api == last_api:
-                row_drops.append(lid)
-
-            # update log checks
-            last_api = cur_api
-
-        # drop logs for any api below inital bedrock contact
-        br_gdf = br_gdf.drop(br_gdf.index[row_drops])
+        br_gdf = br_gdf.sort_values(by=["API_NUMBER", "TOP"])
+        br_gdf = br_gdf.drop_duplicates(subset=["API_NUMBER"], keep="first")
         br_gdf = br_gdf.reset_index(drop=True)
         csv_bedrock_surf_logs = _convert_table_for_download(br_gdf)
 
